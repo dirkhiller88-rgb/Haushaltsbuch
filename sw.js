@@ -1,5 +1,5 @@
-// Service Worker for Haushaltsbuch Mobil (v16.0)
-const CACHE_NAME = "haushaltsbuch-mobil-v16.0";
+// Service Worker for Haushaltsbuch Mobil (v19.0)
+const CACHE_NAME = "haushaltsbuch-mobil-v19.0";
 const CORE_ASSETS = ["./", "./index.html", "./manifest.json", "./icon.svg", "./data.enc.json"];
 
 self.addEventListener("install", (event) => {
