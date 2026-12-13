@@ -334,6 +334,15 @@ tr.clickable-row:hover td { background: var(--bg); }
         <select id="tx-yr" class="sel"></select>
         <select id="tx-cat" class="sel"></select>
       </div>
+      <div class="filter-row">
+        <select id="tx-sort" class="sel">
+          <option value="date_desc">Sort: Datum (neueste)</option>
+          <option value="date_asc">Sort: Datum (älteste)</option>
+          <option value="amt_asc">Sort: Betrag (Ausgaben ↓)</option>
+          <option value="amt_desc">Sort: Betrag (Einnahmen ↓)</option>
+        </select>
+        <button type="button" class="btn-sm" id="tx-reset" onclick="resetMobileTxFilters()" style="width:100%;">Filter leeren</button>
+      </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;">
           <input type="checkbox" id="tx-flag" /> Nur Markierte
@@ -353,27 +362,124 @@ tr.clickable-row:hover td { background: var(--bg); }
 
   <section id="pane-depot" class="pane">
     <div class="kpi-grid" id="dep-kpis"></div>
-    <div class="card">
-      <div class="card-title"><span>Depotwert &amp; Investiert (Verlauf)</span></div>
-      <div class="svg-wrap" id="dep-svg"></div>
+
+    <div class="mode-tabs">
+      <button type="button" class="mode-tab active" id="dep-tab-pos" onclick="setDepotMode('pos')">📊 Positionen</button>
+      <button type="button" class="mode-tab" id="dep-tab-tx" onclick="setDepotMode('tx')">🧾 Transaktionen</button>
     </div>
-    <div class="card">
-      <div class="card-title"><span>Positionen</span></div>
-      <div id="dep-positions"></div>
+
+    <div id="dep-pane-pos">
+      <div class="card">
+        <div class="card-title"><span>Depotwert &amp; Investiert (Verlauf)</span></div>
+        <div class="svg-wrap" id="dep-svg"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>Positionen</span>
+          <span class="muted" style="font-size:11px;">Tippen = ETF-Details &amp; Käufe</span>
+        </div>
+        <div class="vac-controls" style="margin-bottom:10px;">
+          <input type="search" id="dep-pos-q" class="inp" placeholder="ETF, ISIN, Ticker, Broker suchen..." />
+          <div class="vac-row-2">
+            <select id="dep-pos-broker" class="sel"><option value="">Alle Broker</option></select>
+            <div class="vac-sort-row">
+              <select id="dep-pos-sort" class="sel" style="flex:1;">
+                <option value="value">Sort: Wert</option>
+                <option value="pnl">Sort: GuV</option>
+                <option value="ret">Sort: Rendite %</option>
+                <option value="xirr">Sort: XIRR %</option>
+                <option value="name">Sort: Name</option>
+              </select>
+              <button type="button" class="btn-sm" id="dep-pos-dir-btn" onclick="toggleDepotPosSortDir()" style="padding:8px 10px;">↓</button>
+            </div>
+          </div>
+          <div class="vac-chip-row">
+            <label style="font-size:12px;display:flex;align-items:center;gap:5px;">
+              <input type="checkbox" id="dep-pos-active" /> Nur aktive (&gt; 0 Stk)
+            </label>
+            <span id="dep-pos-stat" class="muted" style="font-size:11.5px;"></span>
+          </div>
+        </div>
+        <div id="dep-positions"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">
+          <span>Aufteilung nach Broker</span>
+          <span class="muted" style="font-size:11px;">Tippen = Broker filtern</span>
+        </div>
+        <div class="tbl-wrap"><table id="dep-brokers"></table></div>
+      </div>
     </div>
-    <div class="card">
-      <div class="card-title"><span>Aufteilung nach Broker</span></div>
-      <div class="tbl-wrap"><table id="dep-brokers"></table></div>
+
+    <div id="dep-pane-tx" style="display:none;">
+      <div class="card">
+        <div class="vac-controls">
+          <input type="search" id="dtx-q" class="inp" placeholder="Suche ETF, Konto, Wert (z.B. >1000, <-500)..." />
+          <div class="vac-row-2">
+            <select id="dtx-asset" class="sel"><option value="">Alle Positionen</option></select>
+            <select id="dtx-broker" class="sel"><option value="">Alle Broker</option></select>
+          </div>
+          <div class="vac-row-2">
+            <select id="dtx-yr" class="sel"><option value="">Alle Jahre</option></select>
+            <select id="dtx-purp" class="sel">
+              <option value="">Alle Zwecke</option>
+              <option value="Sparplan">Sparplan</option>
+              <option value="Einlage">Einlage</option>
+              <option value="Kauf">Kauf</option>
+              <option value="Auszahlung">Auszahlung</option>
+            </select>
+          </div>
+          <div class="vac-row-2">
+            <select id="dtx-sort" class="sel">
+              <option value="date_desc">Sort: Datum ↓</option>
+              <option value="date_asc">Sort: Datum ↑</option>
+              <option value="val_desc">Sort: Wert ↓</option>
+              <option value="val_asc">Sort: Wert ↑</option>
+              <option value="price_desc">Sort: Kurs ↓</option>
+              <option value="price_asc">Sort: Kurs ↑</option>
+            </select>
+            <button type="button" class="btn-sm" onclick="resetMobileDepotTxFilters()" style="width:100%;">Filter leeren</button>
+          </div>
+          <div id="dtx-stat" class="muted" style="font-size:12px;"></div>
+        </div>
+      </div>
+      <div class="card">
+        <div id="dtx-list"></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px;">
+          <button class="btn-sm" id="dtx-prev">&larr; Zurück</button>
+          <span id="dtx-page" class="muted" style="font-size:12px;"></span>
+          <button class="btn-sm" id="dtx-next">Weiter &rarr;</button>
+        </div>
+      </div>
     </div>
   </section>
 
   <section id="pane-auslagen" class="pane">
     <div class="kpi-grid" id="aus-kpis"></div>
     <div class="card">
-      <div class="card-title">
-        <span>Personen &amp; Vorgänge</span>
-        <label style="font-size:12px;font-weight:500;"><input type="checkbox" id="aus-show-settled" /> Erledigte zeigen</label>
+      <div class="vac-controls">
+        <input type="search" id="aus-q" class="inp" placeholder="Person, Vorgang oder Notiz suchen..." />
+        <div class="vac-row-2">
+          <select id="aus-status" class="sel">
+            <option value="">Alle Salden</option>
+            <option value="owe_me">Bekomme ich (−)</option>
+            <option value="i_owe">Schulde ich (+)</option>
+            <option value="planned">Mit Vormerkung</option>
+          </select>
+          <select id="aus-sort" class="sel">
+            <option value="balance">Sort: Betrag ↓</option>
+            <option value="name">Sort: Name (A–Z)</option>
+            <option value="date">Sort: Datum ↓</option>
+          </select>
+        </div>
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <label style="font-size:12px;font-weight:500;"><input type="checkbox" id="aus-show-settled" /> Erledigte zeigen</label>
+          <span id="aus-stat" class="muted" style="font-size:11.5px;"></span>
+        </div>
       </div>
+    </div>
+    <div class="card">
+      <div class="card-title"><span>Personen &amp; Vorgänge</span></div>
       <div id="aus-list"></div>
     </div>
   </section>
@@ -440,6 +546,19 @@ tr.clickable-row:hover td { background: var(--bg); }
           <button class="btn-sm" id="tg-btn-exp">Ausgaben</button>
         </div>
       </div>
+      <div class="vac-controls" style="margin-bottom:10px;">
+        <input type="search" id="tg-q" class="inp" placeholder="Zweck, Bemerkung, Betrag (z.B. >500)..." />
+        <div class="vac-row-2">
+          <select id="tg-yr" class="sel"><option value="">Alle Jahre</option></select>
+          <select id="tg-sort" class="sel">
+            <option value="date_desc">Sort: Datum ↓</option>
+            <option value="date_asc">Sort: Datum ↑</option>
+            <option value="amt_desc">Sort: Betrag ↓</option>
+            <option value="amt_asc">Sort: Betrag ↑</option>
+          </select>
+        </div>
+        <div id="tg-stat" class="muted" style="font-size:11.5px;"></div>
+      </div>
       <div id="tg-list"></div>
     </div>
   </section>
@@ -489,6 +608,13 @@ const mState = {
   vacDetailSort: "date",
   vacShowAllTxs: false,
   tgMode: "inc",
+  depMode: "pos",
+  depPosSort: "value",
+  depPosSortDir: "desc",
+  openDepAsset: null,
+  depDetailSort: "date",
+  dtxPage: 0,
+  dtxPerPage: 40,
 };
 
 function b64ToBytes(b64) {
@@ -570,7 +696,7 @@ function renderHome() {
     const isOpen = mState.openGroupBar === g.group;
     const bd = d.group_breakdown && d.group_breakdown[g.group];
     const subsHtml = (isOpen && bd && bd.subcategories && bd.subcategories.length)
-      ? `<div class="sub-box">${bd.subcategories.map(sc => `<div class="sub-line"><span>${esc(sc.category)}</span><strong>${fmtEur(sc.amount)}</strong></div>`).join("")}</div>`
+      ? `<div class="sub-box" onclick="event.stopPropagation()">${bd.subcategories.map(sc => `<div class="sub-line" style="cursor:pointer;" onclick="jumpHomeCatToTx(decodeURIComponent('${encodeURIComponent(sc.category)}'), '${esc(d.year)}')"><span>${esc(sc.category)} <span class="muted">&rarr;</span></span><strong>${fmtEur(sc.amount)}</strong></div>`).join("")}</div>`
       : "";
     const encG = encodeURIComponent(g.group);
     return `<div class="bar-row" onclick="toggleHomeBar(decodeURIComponent('${encG}'))">
@@ -586,8 +712,11 @@ function renderHome() {
     const isOpen = mState.openMatrixGroups.has(r.g);
     const prefix = r.isG ? (r.isS ? "" : (isOpen ? "− " : "+ ")) : "↳ ";
     const encG = encodeURIComponent(r.g);
-    const trClick = (r.isG && !r.isS) ? `onclick="toggleMatGrp(decodeURIComponent('${encG}'))"` : "";
-    h += `<tr class="${r.isG ? "grp-row" : ""}" ${trClick}>
+    const encC = encodeURIComponent(r.c);
+    const trClick = (r.isG && !r.isS)
+      ? `onclick="toggleMatGrp(decodeURIComponent('${encG}'))"`
+      : (r.g === "Depot" ? `onclick="switchPane('depot')"` : `onclick="jumpHomeCatToTx(decodeURIComponent('${encC}'), '${esc(d.year)}')"` );
+    h += `<tr class="${r.isG ? "grp-row" : "clickable-row"}" ${trClick}>
       <td style="${r.isG ? "" : "padding-left:18px;"}">${prefix}${esc(r.c)}</td>
       <td class="num muted">${r.lim != null ? "≤ " + NUM.format(r.lim) : "–"}</td>
       <td class="num ${r.exA ? "exc" : "muted"}">${fmtEur(r.avg)}</td>
@@ -610,6 +739,16 @@ window.toggleMatGrp = function(g) {
   if (mState.openMatrixGroups.has(g)) mState.openMatrixGroups.delete(g);
   else mState.openMatrixGroups.add(g);
   renderHome();
+};
+
+window.jumpHomeCatToTx = function(catName, yr) {
+  document.getElementById("tx-q").value = "";
+  document.getElementById("tx-yr").value = yr || "";
+  document.getElementById("tx-cat").value = catName || "";
+  document.getElementById("tx-flag").checked = false;
+  mState.txPage = 0;
+  renderTx();
+  switchPane("tx");
 };
 
 window.setHomeMode = function(mode) {
@@ -743,7 +882,10 @@ function renderMultiYear() {
     const isOpen = mState.openMyGroups.has(r.g);
     const prefix = r.isG ? (r.isS ? "" : (isOpen ? "− " : "+ ")) : "↳ ";
     const encG = encodeURIComponent(r.g);
-    const trClick = (r.isG && !r.isS) ? `onclick="toggleMyGrp(decodeURIComponent('${encG}'))"` : "";
+    const encC = encodeURIComponent(r.c);
+    const trClick = (r.isG && !r.isS)
+      ? `onclick="toggleMyGrp(decodeURIComponent('${encG}'))"`
+      : (r.g === "Depot" ? `onclick="switchPane('depot')"` : `onclick="jumpHomeCatToTx(decodeURIComponent('${encC}'), '')"` );
     const yrCells = yrsOrder.map(y => {
       const v = Number((r.by && r.by[String(y)]) || 0);
       if (Math.abs(v) < 0.005) return `<td class="num muted">–</td>`;
@@ -778,11 +920,23 @@ function matchesAmountQuery(amt, q) {
   return null;
 }
 
+window.resetMobileTxFilters = function() {
+  document.getElementById("tx-q").value = "";
+  document.getElementById("tx-yr").value = "";
+  document.getElementById("tx-cat").value = "";
+  document.getElementById("tx-flag").checked = false;
+  const sEl = document.getElementById("tx-sort");
+  if (sEl) sEl.value = "date_desc";
+  mState.txPage = 0;
+  renderTx();
+};
+
 function renderTx() {
   const q = (document.getElementById("tx-q").value || "").trim().toLowerCase();
   const yr = document.getElementById("tx-yr").value;
   const cat = document.getElementById("tx-cat").value;
   const onlyFlag = document.getElementById("tx-flag").checked;
+  const sortMode = document.getElementById("tx-sort")?.value || "date_desc";
   const amtTest = q ? matchesAmountQuery(0, q) !== null : false;
 
   const filtered = [];
@@ -802,6 +956,14 @@ function renderTx() {
     }
     filtered.push(t);
     sum += t[5];
+  }
+
+  if (sortMode === "date_asc") {
+    filtered.sort((a, b) => a[0].localeCompare(b[0]));
+  } else if (sortMode === "amt_asc") {
+    filtered.sort((a, b) => a[5] - b[5] || b[0].localeCompare(a[0]));
+  } else if (sortMode === "amt_desc") {
+    filtered.sort((a, b) => b[5] - a[5] || b[0].localeCompare(a[0]));
   }
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / mState.txPerPage));
@@ -824,6 +986,63 @@ function renderTx() {
     </div>
   `).join("") || `<div class="muted" style="text-align:center;padding:20px;">Keine Buchungen gefunden.</div>`;
 }
+
+window.setDepotMode = function(mode) {
+  mState.depMode = mode;
+  document.getElementById("dep-tab-pos").classList.toggle("active", mode === "pos");
+  document.getElementById("dep-tab-tx").classList.toggle("active", mode === "tx");
+  document.getElementById("dep-pane-pos").style.display = (mode === "pos") ? "block" : "none";
+  document.getElementById("dep-pane-tx").style.display = (mode === "tx") ? "block" : "none";
+  if (mode === "tx") renderDepotTxMobile();
+  else renderDepotPositionsMobile();
+};
+
+window.toggleDepotPosSortDir = function() {
+  mState.depPosSortDir = (mState.depPosSortDir === "desc") ? "asc" : "desc";
+  renderDepotPositionsMobile();
+};
+
+window.toggleDepotAssetCard = function(name) {
+  mState.openDepAsset = (mState.openDepAsset === name) ? null : name;
+  renderDepotPositionsMobile();
+};
+
+window.setDepDetailSort = function(ev, mode) {
+  if (ev) ev.stopPropagation();
+  mState.depDetailSort = mode;
+  renderDepotPositionsMobile();
+};
+
+window.jumpDepAssetToTx = function(ev, assetName) {
+  if (ev) ev.stopPropagation();
+  document.getElementById("dtx-asset").value = assetName || "";
+  document.getElementById("dtx-broker").value = "";
+  document.getElementById("dtx-yr").value = "";
+  document.getElementById("dtx-purp").value = "";
+  document.getElementById("dtx-q").value = "";
+  mState.dtxPage = 0;
+  setDepotMode("tx");
+  window.scrollTo({ top: 0, behavior: "smooth" });
+};
+
+window.filterMobileDepotByBroker = function(brokerName) {
+  const bSel = document.getElementById("dep-pos-broker");
+  if (bSel) bSel.value = (bSel.value === brokerName) ? "" : brokerName;
+  const tbSel = document.getElementById("dtx-broker");
+  if (tbSel) tbSel.value = bSel ? bSel.value : "";
+  renderDepotPositionsMobile();
+};
+
+window.resetMobileDepotTxFilters = function() {
+  ["dtx-q", "dtx-asset", "dtx-broker", "dtx-yr", "dtx-purp"].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.value = "";
+  });
+  const sEl = document.getElementById("dtx-sort");
+  if (sEl) sEl.value = "date_desc";
+  mState.dtxPage = 0;
+  renderDepotTxMobile();
+};
 
 function renderDepot() {
   const dep = DATA.depot;
@@ -857,37 +1076,220 @@ function renderDepot() {
       </div>`;
   }
 
-  document.getElementById("dep-positions").innerHTML = dep.positions.map(p => `
+  document.getElementById("dep-brokers").innerHTML = `<thead><tr><th>Broker</th><th class="num">Anteil</th><th class="num">Wert</th></tr></thead><tbody>` +
+    (dep.by_broker || []).map(b => {
+      const encB = encodeURIComponent(b.broker);
+      return `<tr class="clickable-row" onclick="filterMobileDepotByBroker(decodeURIComponent('${encB}'))"><td><strong>${esc(b.broker)}</strong></td><td class="num muted">${(b.weight * 100).toFixed(1)} %</td><td class="num"><strong>${fmtEur(b.total_value)}</strong></td></tr>`;
+    }).join("") + `</tbody>`;
+
+  renderDepotPositionsMobile();
+  renderDepotTxMobile();
+}
+
+function renderDepotPositionsMobile() {
+  const dep = DATA.depot;
+  const q = (document.getElementById("dep-pos-q")?.value || "").trim().toLowerCase();
+  const fBroker = document.getElementById("dep-pos-broker")?.value || "";
+  const activeOnly = Boolean(document.getElementById("dep-pos-active")?.checked);
+  const sortBy = document.getElementById("dep-pos-sort")?.value || mState.depPosSort;
+  mState.depPosSort = sortBy;
+
+  const dirBtn = document.getElementById("dep-pos-dir-btn");
+  if (dirBtn) dirBtn.textContent = mState.depPosSortDir === "desc" ? "↓" : "↑";
+
+  const rows = (dep.positions || []).filter(p => {
+    if (activeOnly && !(p.shares > 0.0001)) return false;
+    if (fBroker && (p.broker || "") !== fBroker) return false;
+    if (q) {
+      const hay = `${p.name} ${p.isin || ""} ${p.ticker || ""} ${p.broker || ""} ${p.owner || ""}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const mul = mState.depPosSortDir === "desc" ? -1 : 1;
+  rows.sort((a, b) => {
+    if (sortBy === "name") return a.name.localeCompare(b.name, "de") * (mState.depPosSortDir === "asc" ? 1 : -1);
+    return (Number(a[sortBy] || 0) - Number(b[sortBy] || 0)) * mul;
+  });
+
+  const sumV = rows.reduce((a, p) => a + Number(p.value || 0), 0);
+  const statEl = document.getElementById("dep-pos-stat");
+  if (statEl) statEl.textContent = `${rows.length} Pos. • ${fmtEur(sumV)}`;
+
+  const allDtx = dep.transactions || [];
+  document.getElementById("dep-positions").innerHTML = rows.map(p => {
+    const isOpen = mState.openDepAsset === p.name;
+    const encN = encodeURIComponent(p.name);
+    const shortName = p.name.replace(" UCITS ETF 1C", "").replace(" UCITS ETF", "");
+    const avgBuy = p.shares > 0.0001 ? (p.invested / p.shares) : 0;
+
+    let detailHtml = "";
+    if (isOpen) {
+      let aTxs = allDtx.filter(x => x[1] === p.name);
+      if (mState.depDetailSort === "val") {
+        aTxs = aTxs.slice().sort((a, b) => Math.abs(b[4]) - Math.abs(a[4]));
+      } else {
+        aTxs = aTxs.slice().sort((a, b) => b[0].localeCompare(a[0]));
+      }
+      detailHtml = `<div class="acc-items" onclick="event.stopPropagation()">
+        <div class="sub-box" style="margin-top:0;margin-bottom:8px;">
+          <div class="sub-line"><span>ISIN / Ticker</span><strong>${esc(p.isin || "–")} ${p.ticker ? `(${esc(p.ticker)})` : ""}</strong></div>
+          <div class="sub-line"><span>Broker / Besitzer</span><strong>${esc(p.broker || "–")}${p.owner ? ` (${esc(p.owner)})` : ""}</strong></div>
+          <div class="sub-line"><span>Investiert / Ø Einstand</span><strong>${fmtEur(p.invested)} / ${avgBuy > 0 ? fmtEur(avgBuy) : "–"}</strong></div>
+          <div class="sub-line"><span>Rendite / XIRR p.a.</span><strong class="${p.pnl >= 0 ? "pos" : "neg"}">${((p.ret || 0) * 100).toFixed(1)} % / ${p.xirr != null ? (p.xirr * 100).toFixed(1) + " %" : "–"}</strong></div>
+          <div class="sub-line"><span>Sparplan / Gebühren</span><strong>${p.sparplan ? fmtEur(p.sparplan) + "/M" : "–"} / ${fmtEur(p.fees || 0)}</strong></div>
+        </div>
+        <div class="vac-detail-bar">
+          <div class="seg-row">
+            <button type="button" class="btn-sm ${mState.depDetailSort === "date" ? "active" : ""}" onclick="setDepDetailSort(event, 'date')">Datum ↓</button>
+            <button type="button" class="btn-sm ${mState.depDetailSort === "val" ? "active" : ""}" onclick="setDepDetailSort(event, 'val')">Wert ↓</button>
+          </div>
+          <button type="button" class="btn-sm" onclick="jumpDepAssetToTx(event, decodeURIComponent('${encN}'))">Alle ${aTxs.length} Käufe &rarr;</button>
+        </div>
+        ${aTxs.slice(0, 12).map(x => `<div class="sub-line">
+          <div>
+            <div><strong>${fmtDe(x[0])}</strong> &bull; ${esc(x[6])} (${esc(x[7])})</div>
+            <div class="muted" style="font-size:11px;">${NUM.format(x[2])} Stk &times; ${fmtEur(x[3])}${x[5] ? ` • Geb. ${fmtEur(x[5])}` : ""}</div>
+          </div>
+          <strong class="num ${x[4] < 0 ? "pos" : ""}">${fmtEur(x[4])}</strong>
+        </div>`).join("") || `<div class="muted" style="font-size:11.5px;">Keine Transaktionen vorhanden.</div>`}
+      </div>`;
+    }
+
+    return `<div class="acc-card" onclick="toggleDepotAssetCard(decodeURIComponent('${encN}'))">
+      <div class="acc-head">
+        <div style="min-width:0;flex:1;">
+          <strong>${esc(shortName)}</strong>
+          <div class="muted" style="font-size:11.5px;">${NUM.format(p.shares)} Stk &bull; ${fmtEur(p.price)}${p.broker ? ` &bull; ${esc(p.broker)}` : ""}${p.xirr != null ? ` &bull; XIRR ${(p.xirr * 100).toFixed(1)} %` : ""}</div>
+        </div>
+        <div class="num">
+          <div class="tx-amt">${fmtEur(p.value)}</div>
+          <div class="tx-meta ${p.pnl >= 0 ? "pos" : "neg"}">${p.pnl >= 0 ? "+" : ""}${fmtEur(p.pnl)}</div>
+        </div>
+      </div>
+      ${detailHtml}
+    </div>`;
+  }).join("") || `<div class="muted" style="text-align:center;padding:16px;">Keine Positionen für diese Filter.</div>`;
+}
+
+function renderDepotTxMobile() {
+  const all = (DATA.depot && DATA.depot.transactions) || [];
+  const q = (document.getElementById("dtx-q")?.value || "").trim().toLowerCase();
+  const fAsset = document.getElementById("dtx-asset")?.value || "";
+  const fBroker = document.getElementById("dtx-broker")?.value || "";
+  const fYr = document.getElementById("dtx-yr")?.value || "";
+  const fPurp = document.getElementById("dtx-purp")?.value || "";
+  const sortMode = document.getElementById("dtx-sort")?.value || "date_desc";
+  const amtTest = q ? matchesAmountQuery(0, q) !== null : false;
+
+  const filtered = [];
+  let sumVal = 0, sumFee = 0, sumShares = 0;
+  for (const x of all) {
+    if (fAsset && x[1] !== fAsset) continue;
+    if (fBroker && x[7] !== fBroker) continue;
+    if (fYr && !x[0].startsWith(fYr)) continue;
+    if (fPurp && x[6] !== fPurp) continue;
+    if (q) {
+      if (amtTest) {
+        if (!matchesAmountQuery(x[4], q)) continue;
+      } else {
+        const hay = `${x[0]} ${fmtDe(x[0])} ${x[1]} ${x[6]} ${x[7]}`.toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+    }
+    filtered.push(x);
+    sumVal += Number(x[4] || 0);
+    sumFee += Number(x[5] || 0);
+    sumShares += Number(x[2] || 0);
+  }
+
+  filtered.sort((a, b) => {
+    if (sortMode === "date_asc") return a[0].localeCompare(b[0]);
+    if (sortMode === "val_desc") return b[4] - a[4];
+    if (sortMode === "val_asc") return a[4] - b[4];
+    if (sortMode === "price_desc") return b[3] - a[3];
+    if (sortMode === "price_asc") return a[3] - b[3];
+    return b[0].localeCompare(a[0]);
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / mState.dtxPerPage));
+  if (mState.dtxPage >= totalPages) mState.dtxPage = totalPages - 1;
+  const start = mState.dtxPage * mState.dtxPerPage;
+  const slice = filtered.slice(start, start + mState.dtxPerPage);
+
+  document.getElementById("dtx-stat").innerHTML = `<strong>${filtered.length}</strong> Treffer &bull; Wert: <strong>${fmtEur(sumVal)}</strong>${fAsset ? ` &bull; ${NUM.format(sumShares)} Stk` : ""} &bull; Geb.: ${fmtEur(sumFee)}`;
+  document.getElementById("dtx-page").textContent = `Seite ${mState.dtxPage + 1} / ${totalPages}`;
+  document.getElementById("dtx-prev").disabled = mState.dtxPage <= 0;
+  document.getElementById("dtx-next").disabled = mState.dtxPage + 1 >= totalPages;
+
+  document.getElementById("dtx-list").innerHTML = slice.map(x => `
     <div class="tx-item">
       <div style="min-width:0;flex:1;">
-        <div class="tx-desc">${esc(p.name.replace(" UCITS ETF 1C", "").replace(" UCITS ETF", ""))}</div>
-        <div class="tx-meta">${NUM.format(p.shares)} Stk &bull; Kurs ${fmtEur(p.price)}${p.xirr != null ? ` &bull; XIRR ${(p.xirr * 100).toFixed(1)} %` : ""}</div>
+        <div class="tx-desc">${esc(x[1].replace(" UCITS ETF 1C", "").replace(" UCITS ETF", ""))}</div>
+        <div class="tx-meta">${fmtDe(x[0])} &bull; ${NUM.format(x[2])} Stk &times; ${fmtEur(x[3])} &bull; ${esc(x[6])} (${esc(x[7])})</div>
       </div>
       <div class="num">
-        <div class="tx-amt">${fmtEur(p.value)}</div>
-        <div class="tx-meta ${p.pnl >= 0 ? "pos" : "neg"}">${p.pnl >= 0 ? "+" : ""}${fmtEur(p.pnl)}</div>
+        <div class="tx-amt ${x[4] < 0 ? "pos" : ""}">${fmtEur(x[4])}</div>
+        ${x[5] ? `<div class="tx-meta">Geb. ${fmtEur(x[5])}</div>` : ""}
       </div>
     </div>
-  `).join("");
-
-  document.getElementById("dep-brokers").innerHTML = `<thead><tr><th>Broker</th><th class="num">Anteil</th><th class="num">Wert</th></tr></thead><tbody>` +
-    (dep.by_broker || []).map(b => `<tr><td><strong>${esc(b.broker)}</strong></td><td class="num muted">${(b.weight * 100).toFixed(1)} %</td><td class="num"><strong>${fmtEur(b.total_value)}</strong></td></tr>`).join("") + `</tbody>`;
+  `).join("") || `<div class="muted" style="text-align:center;padding:20px;">Keine Depot-Transaktionen gefunden.</div>`;
 }
+
+window.jumpAusToTx = function(ev, tag) {
+  if (ev) ev.stopPropagation();
+  document.getElementById("tx-q").value = tag || "";
+  document.getElementById("tx-yr").value = "";
+  document.getElementById("tx-cat").value = "Auslage";
+  document.getElementById("tx-flag").checked = false;
+  mState.txPage = 0;
+  renderTx();
+  switchPane("tx");
+};
 
 function renderAuslagen() {
   const a = DATA.auslagen;
   const s = a.summary;
   const showSettled = document.getElementById("aus-show-settled").checked;
+  const q = (document.getElementById("aus-q")?.value || "").trim().toLowerCase();
+  const st = document.getElementById("aus-status")?.value || "";
+  const sortBy = document.getElementById("aus-sort")?.value || "balance";
+
   document.getElementById("aus-kpis").innerHTML = `
     <div class="kpi"><div class="kpi-lbl">Bekomme ich noch</div><div class="kpi-val neg">${fmtEur(s.open_receivables)}</div><div class="kpi-sub">${s.active_accounts} aktive Konten</div></div>
     <div class="kpi"><div class="kpi-lbl">Schulde ich noch</div><div class="kpi-val pos">${fmtEur(s.open_payables)}</div><div class="kpi-sub">Vorgemerkt: ${s.open_planned_count} Posten</div></div>
   `;
 
-  const list = (a.accounts || []).filter(x => showSettled || !x.settled);
+  const list = (a.accounts || []).filter(x => {
+    if (!showSettled && x.settled) return false;
+    if (st === "owe_me" && !(x.balance < -0.005)) return false;
+    if (st === "i_owe" && !(x.balance > 0.005)) return false;
+    if (st === "planned" && !(x.planned_cnt > 0)) return false;
+    if (q) {
+      const itTxt = (x.items || []).map(i => `${i.description || ""} ${i.date || ""}`).join(" ");
+      if (!`${x.tag} ${itTxt}`.toLowerCase().includes(q)) return false;
+    }
+    return true;
+  });
+
+  if (sortBy === "name") list.sort((x, y) => x.tag.localeCompare(y.tag, "de"));
+  else if (sortBy === "date") list.sort((x, y) => (y.last_date || "").localeCompare(x.last_date || ""));
+  else list.sort((x, y) => Math.abs(y.balance || 0) - Math.abs(x.balance || 0));
+
+  const statEl = document.getElementById("aus-stat");
+  if (statEl) statEl.textContent = `${list.length} Konten`;
+
   document.getElementById("aus-list").innerHTML = list.map(acc => {
     const isOpen = mState.openAusTag === acc.tag;
     const pillCls = acc.settled ? "pill-ok" : (Math.abs(acc.balance) < 0.01 ? "pill-ok" : (acc.balance < 0 ? "pill-neg" : "pill-info"));
-    const itemsHtml = isOpen ? `<div class="acc-items">${acc.items.map(it => `
+    const encTag = encodeURIComponent(acc.tag);
+    const itemsHtml = isOpen ? `<div class="acc-items" onclick="event.stopPropagation()">
+      <div class="vac-detail-bar">
+        <span class="muted" style="font-size:11.5px;">${acc.items.length} Einträge</span>
+        <button type="button" class="btn-sm" onclick="jumpAusToTx(event, decodeURIComponent('${encTag}'))">In Buchungen &rarr;</button>
+      </div>
+      ${acc.items.map(it => `
       <div class="sub-line">
         <div>
           <div><strong>${esc(it.description || it.sub_label)}</strong></div>
@@ -895,7 +1297,6 @@ function renderAuslagen() {
         </div>
         <strong class="num ${it.amount >= 0 ? "pos" : "neg"}">${fmtEur(it.amount)}</strong>
       </div>`).join("")}</div>` : "";
-    const encTag = encodeURIComponent(acc.tag);
 
     return `<div class="acc-card" onclick="toggleAusAcc(decodeURIComponent('${encTag}'))">
       <div class="acc-head">
@@ -907,7 +1308,7 @@ function renderAuslagen() {
       </div>
       ${itemsHtml}
     </div>`;
-  }).join("") || `<div class="muted" style="text-align:center;padding:16px;">Keine offenen Auslagen-Konten.</div>`;
+  }).join("") || `<div class="muted" style="text-align:center;padding:16px;">Keine Auslagen-Konten für diese Filter.</div>`;
 }
 
 window.toggleAusAcc = function(tag) {
@@ -1203,7 +1604,37 @@ function renderTorgau() {
   const isInc = mState.tgMode === "inc";
   document.getElementById("tg-btn-inc").classList.toggle("active", isInc);
   document.getElementById("tg-btn-exp").classList.toggle("active", !isInc);
-  const rows = isInc ? (tg.income || []) : (tg.expenses || []);
+
+  const q = (document.getElementById("tg-q")?.value || "").trim().toLowerCase();
+  const fYr = document.getElementById("tg-yr")?.value || "";
+  const sortMode = document.getElementById("tg-sort")?.value || "date_desc";
+  const amtTest = q ? matchesAmountQuery(0, q) !== null : false;
+
+  const baseRows = isInc ? (tg.income || []) : (tg.expenses || []);
+  const rows = baseRows.filter(r => {
+    if (fYr && String(r.billing_year) !== fYr && !(r.tx_date || "").startsWith(fYr)) return false;
+    if (q) {
+      if (amtTest) {
+        if (!matchesAmountQuery(Number(r.amount || 0), q)) return false;
+      } else {
+        const hay = `${r.tx_date} ${fmtDe(r.tx_date)} ${r.purpose || ""} ${r.kind || ""} ${r.note || ""} ${r.billing_year}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+    }
+    return true;
+  });
+
+  rows.sort((a, b) => {
+    if (sortMode === "date_asc") return (a.tx_date || "").localeCompare(b.tx_date || "");
+    if (sortMode === "amt_desc") return Number(b.amount || 0) - Number(a.amount || 0);
+    if (sortMode === "amt_asc") return Number(a.amount || 0) - Number(b.amount || 0);
+    return (b.tx_date || "").localeCompare(a.tx_date || "");
+  });
+
+  const sumR = rows.reduce((acc, r) => acc + Number(r.amount || 0), 0);
+  const stEl = document.getElementById("tg-stat");
+  if (stEl) stEl.innerHTML = `<strong>${rows.length}</strong> Einträge &bull; Summe: <strong class="${isInc ? "pos" : "neg"}">${fmtEur(sumR)}</strong>`;
+
   document.getElementById("tg-list").innerHTML = rows.map(r => `
     <div class="tx-item">
       <div style="min-width:0;flex:1;">
@@ -1212,7 +1643,7 @@ function renderTorgau() {
       </div>
       <div class="tx-amt ${isInc ? "pos" : "neg"}">${fmtEur(r.amount)}</div>
     </div>
-  `).join("") || `<div class="muted">Keine Einträge.</div>`;
+  `).join("") || `<div class="muted" style="text-align:center;padding:16px;">Keine Einträge für diese Filter.</div>`;
 }
 
 function bootAppWithData(dataObj) {
@@ -1235,6 +1666,18 @@ function bootAppWithData(dataObj) {
   tc.innerHTML = `<option value="">Alle Kategorien</option><option value="__EMPTY__">– offen –</option>` + DATA.categories.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
   const vy = document.getElementById("vac-yr");
   vy.innerHTML = `<option value="">Alle Jahre</option>` + DATA.years.map(y => `<option value="${y}">${y}</option>`).join("");
+
+  // Populate Depot & Torgau filter dropdowns
+  const depBrokers = [...new Set((DATA.depot.positions || []).map(p => p.broker).concat((DATA.depot.transactions || []).map(x => x[7])).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
+  const depAssets = [...new Set((DATA.depot.positions || []).map(p => p.name).concat((DATA.depot.transactions || []).map(x => x[1])).filter(Boolean))].sort((a, b) => a.localeCompare(b, "de"));
+  const depYears = [...new Set((DATA.depot.transactions || []).map(x => (x[0] || "").slice(0, 4)).filter(Boolean))].sort((a, b) => b.localeCompare(a));
+  document.getElementById("dep-pos-broker").innerHTML = `<option value="">Alle Broker</option>` + depBrokers.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join("");
+  document.getElementById("dtx-broker").innerHTML = `<option value="">Alle Broker</option>` + depBrokers.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join("");
+  document.getElementById("dtx-asset").innerHTML = `<option value="">Alle Positionen</option>` + depAssets.map(a => `<option value="${esc(a)}">${esc(a.replace(" UCITS ETF 1C", "").replace(" UCITS ETF", ""))}</option>`).join("");
+  document.getElementById("dtx-yr").innerHTML = `<option value="">Alle Jahre</option>` + depYears.map(y => `<option value="${y}">${y}</option>`).join("");
+
+  const tgYears = [...new Set((DATA.torgau.years || []).map(y => y.year))].sort((a, b) => b - a);
+  document.getElementById("tg-yr").innerHTML = `<option value="">Alle Jahre</option>` + tgYears.map(y => `<option value="${y}">${y}</option>`).join("");
 
   if (!UI_BOUND) {
     UI_BOUND = true;
@@ -1273,11 +1716,31 @@ function bootAppWithData(dataObj) {
     document.querySelectorAll(".bnav-btn").forEach(b => b.addEventListener("click", () => switchPane(b.dataset.pane)));
     hy.onchange = e => { mState.year = e.target.value; mState.openGroupBar = null; renderHome(); };
     let tmr;
-    document.getElementById("tx-q").addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(() => { mState.txPage = 0; renderTx(); }, 180); });
-    ["tx-yr", "tx-cat", "tx-flag"].forEach(id => document.getElementById(id).addEventListener("change", () => { mState.txPage = 0; renderTx(); }));
+    document.getElementById("tx-q").addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(() => { mState.txPage = 0; renderTx(); }, 160); });
+    ["tx-yr", "tx-cat", "tx-flag", "tx-sort"].forEach(id => document.getElementById(id).addEventListener("change", () => { mState.txPage = 0; renderTx(); }));
     document.getElementById("tx-prev").onclick = () => { if (mState.txPage > 0) { mState.txPage--; renderTx(); } };
     document.getElementById("tx-next").onclick = () => { mState.txPage++; renderTx(); };
-    document.getElementById("aus-show-settled").onchange = renderAuslagen;
+
+    // Depot controls
+    let depTmr;
+    document.getElementById("dep-pos-q").addEventListener("input", () => { clearTimeout(depTmr); depTmr = setTimeout(renderDepotPositionsMobile, 150); });
+    ["dep-pos-broker", "dep-pos-active"].forEach(id => document.getElementById(id).addEventListener("change", renderDepotPositionsMobile));
+    document.getElementById("dep-pos-sort").addEventListener("change", (e) => {
+      mState.depPosSort = e.target.value;
+      mState.depPosSortDir = (e.target.value === "name") ? "asc" : "desc";
+      renderDepotPositionsMobile();
+    });
+    document.getElementById("dtx-q").addEventListener("input", () => { clearTimeout(depTmr); depTmr = setTimeout(() => { mState.dtxPage = 0; renderDepotTxMobile(); }, 150); });
+    ["dtx-asset", "dtx-broker", "dtx-yr", "dtx-purp", "dtx-sort"].forEach(id => document.getElementById(id).addEventListener("change", () => { mState.dtxPage = 0; renderDepotTxMobile(); }));
+    document.getElementById("dtx-prev").onclick = () => { if (mState.dtxPage > 0) { mState.dtxPage--; renderDepotTxMobile(); } };
+    document.getElementById("dtx-next").onclick = () => { mState.dtxPage++; renderDepotTxMobile(); };
+
+    // Auslagen controls
+    let ausTmr;
+    document.getElementById("aus-q").addEventListener("input", () => { clearTimeout(ausTmr); ausTmr = setTimeout(renderAuslagen, 150); });
+    ["aus-status", "aus-sort", "aus-show-settled"].forEach(id => document.getElementById(id).addEventListener("change", renderAuslagen));
+
+    // Vacations controls
     vy.onchange = renderVacations;
     let vacTmr;
     document.getElementById("vac-q").addEventListener("input", () => { clearTimeout(vacTmr); vacTmr = setTimeout(renderVacations, 150); });
@@ -1287,6 +1750,11 @@ function bootAppWithData(dataObj) {
       renderVacations();
     });
     document.getElementById("vac-use-total").addEventListener("change", renderVacations);
+
+    // Torgau controls
+    let tgTmr;
+    document.getElementById("tg-q").addEventListener("input", () => { clearTimeout(tgTmr); tgTmr = setTimeout(renderTorgau, 150); });
+    ["tg-yr", "tg-sort"].forEach(id => document.getElementById(id).addEventListener("change", renderTorgau));
     document.getElementById("tg-btn-inc").onclick = () => { mState.tgMode = "inc"; renderTorgau(); };
     document.getElementById("tg-btn-exp").onclick = () => { mState.tgMode = "exp"; renderTorgau(); };
   }
