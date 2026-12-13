@@ -22,6 +22,7 @@
   --warn-bg: #fef3c7;
   --warn-text: #92400e;
   --flag-bg: #fff1f2;
+  --merker-bg: #fffbeb;
   --nav-bg: #ffffff;
   --shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
 }
@@ -37,6 +38,7 @@
   --warn-bg: #422006;
   --warn-text: #fde68a;
   --flag-bg: #3b1219;
+  --merker-bg: #3b2d0c;
   --nav-bg: #0f172a;
   --shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
@@ -144,7 +146,8 @@ main {
   display: flex; justify-content: space-between; gap: 10px; align-items: flex-start;
 }
 .tx-item:last-child { border-bottom: none; }
-.tx-item.flagged { background: var(--flag-bg); margin: 0 -10px; padding: 10px; border-radius: 8px; }
+.tx-item.flagged { background: var(--flag-bg); border-left: 3px solid #dc2626; margin: 0 -10px; padding: 10px; border-radius: 8px; }
+.tx-item.merker { background: var(--merker-bg); border-left: 3px solid #d97706; margin: 0 -10px; padding: 10px; border-radius: 8px; }
 .tx-desc { font-weight: 600; font-size: 13px; word-break: break-word; }
 .tx-meta { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 .tx-amt { font-weight: 700; font-size: 14px; white-space: nowrap; }
@@ -321,8 +324,20 @@ tr.clickable-row:hover td { background: var(--bg); }
             <button type="button" class="btn-sm" onclick="collapseAllMyGroups()">Alle zu</button>
           </div>
         </div>
-        <div class="muted" style="font-size:11px;margin-bottom:8px;">Seitlich wischen für alle Jahre &bull; Gruppe antippen für Unterkategorien</div>
+        <div class="muted" style="font-size:11px;margin-bottom:8px;">Seitlich wischen für alle Jahre &bull; Gruppe antippen für Unterkategorien &bull; 📈 = Verlauf</div>
         <div class="tbl-wrap"><table class="sticky-tbl" id="my-cat-tbl"></table></div>
+      </div>
+      <div class="card" id="my-cat-trend-card">
+        <div class="card-title">
+          <span>Kategorie-Verlauf (Alle Jahre)</span>
+          <div class="seg-row">
+            <button type="button" class="btn-sm active" id="my-ct-sum" onclick="setMyCatTrendMode('sum')">Summe</button>
+            <button type="button" class="btn-sm" id="my-ct-avg" onclick="setMyCatTrendMode('avg')">Ø/Mon</button>
+          </div>
+        </div>
+        <select id="my-cat-trend-sel" class="sel" style="margin-bottom:8px;"></select>
+        <div id="my-cat-trend-meta" class="muted" style="font-size:11.5px;margin-bottom:6px;"></div>
+        <div class="svg-wrap" id="my-cat-trend-svg" style="height:185px;"></div>
       </div>
     </div>
   </section>
@@ -344,9 +359,12 @@ tr.clickable-row:hover td { background: var(--bg); }
         <button type="button" class="btn-sm" id="tx-reset" onclick="resetMobileTxFilters()" style="width:100%;">Filter leeren</button>
       </div>
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <label style="font-size:12.5px;display:flex;align-items:center;gap:6px;">
-          <input type="checkbox" id="tx-flag" /> Nur Markierte
-        </label>
+        <select id="tx-flag" class="sel" style="width:auto;flex:1;min-width:155px;padding:6px 8px;font-size:12.5px;">
+          <option value="">Alle Markierungen</option>
+          <option value="any">Alle Markierten</option>
+          <option value="merker">🔖 Nur Merker</option>
+          <option value="torgau">🏠 Nur Torgau</option>
+        </select>
         <span id="tx-stat" class="muted" style="font-size:12px;"></span>
       </div>
     </div>
@@ -598,6 +616,8 @@ const mState = {
   openMatrixGroups: new Set(),
   openMyGroups: new Set(),
   myNewestFirst: true,
+  myCatTrendKey: "",
+  myCatTrendMode: "sum",
   txPage: 0,
   txPerPage: 50,
   openAusTag: null,
@@ -745,7 +765,7 @@ window.jumpHomeCatToTx = function(catName, yr) {
   document.getElementById("tx-q").value = "";
   document.getElementById("tx-yr").value = yr || "";
   document.getElementById("tx-cat").value = catName || "";
-  document.getElementById("tx-flag").checked = false;
+  document.getElementById("tx-flag").value = "";
   mState.txPage = 0;
   renderTx();
   switchPane("tx");
@@ -891,8 +911,10 @@ function renderMultiYear() {
       if (Math.abs(v) < 0.005) return `<td class="num muted">–</td>`;
       return `<td class="num ${v >= 0 ? "pos" : "neg"}">${fmtEur(v)}</td>`;
     }).join("");
+    const trendKey = r.isG ? `grp:${r.g}` : `cat:${r.c}`;
+    const encTk = encodeURIComponent(trendKey);
     ct += `<tr class="${r.isG ? "grp-row" : ""}" ${trClick}>
-      <td style="${r.isG ? "" : "padding-left:14px;"}" title="${esc(r.c)}">${prefix}${esc(r.c)}</td>
+      <td style="${r.isG ? "" : "padding-left:14px;"}" title="${esc(r.c)}"><span style="cursor:pointer;margin-right:4px;" onclick="showMyCatTrend(event, decodeURIComponent('${encTk}'))">📈</span>${prefix}${esc(r.c)}</td>
       <td class="num muted">${fmtEur(r.avg)}</td>
       ${yrCells}
       <td class="num ${r.tot >= 0 ? "pos" : "neg"}"><strong>${fmtEur(r.tot)}</strong></td>
@@ -900,6 +922,114 @@ function renderMultiYear() {
   }
   ct += `</tbody>`;
   document.getElementById("my-cat-tbl").innerHTML = ct;
+
+  renderMyCatTrend();
+}
+
+window.setMyCatTrendMode = function(mode) {
+  mState.myCatTrendMode = mode === "avg" ? "avg" : "sum";
+  document.getElementById("my-ct-sum")?.classList.toggle("active", mState.myCatTrendMode === "sum");
+  document.getElementById("my-ct-avg")?.classList.toggle("active", mState.myCatTrendMode === "avg");
+  renderMyCatTrend();
+};
+
+window.showMyCatTrend = function(ev, key) {
+  if (ev) ev.stopPropagation();
+  mState.myCatTrendKey = key;
+  const sel = document.getElementById("my-cat-trend-sel");
+  if (sel) sel.value = key;
+  renderMyCatTrend();
+  document.getElementById("my-cat-trend-card")?.scrollIntoView({ behavior: "smooth", block: "center" });
+};
+
+function renderMyCatTrend() {
+  const rows = DATA.grouped_multi_year || [];
+  const grps = rows.filter(r => r.isG).map(r => ({ key: `grp:${r.g}`, label: `[Gruppe] ${r.c}`, name: r.c, isG: true, r }));
+  const cats = rows.filter(r => !r.isG && r.g !== "Depot").map(r => ({ key: `cat:${r.c}`, label: `${r.c} (${r.g})`, name: r.c, isG: false, r }))
+    .sort((a, b) => a.name.localeCompare(b.name, "de"));
+  const all = [...grps, ...cats];
+  const sel = document.getElementById("my-cat-trend-sel");
+  const svgEl = document.getElementById("my-cat-trend-svg");
+  const metaEl = document.getElementById("my-cat-trend-meta");
+  if (!all.length || !sel || !svgEl) return;
+
+  if (!mState.myCatTrendKey || !all.some(x => x.key === mState.myCatTrendKey)) {
+    const def = grps.find(x => x.name === "Freizeit") || grps.find(x => x.name === "Wohnen") || all[0];
+    mState.myCatTrendKey = def.key;
+  }
+  sel.innerHTML =
+    `<optgroup label="Obergruppen">` + grps.map(x => `<option value="${esc(x.key)}" ${x.key === mState.myCatTrendKey ? "selected" : ""}>${esc(x.label)}</option>`).join("") + `</optgroup>` +
+    `<optgroup label="Einzelkategorien (A–Z)">` + cats.map(x => `<option value="${esc(x.key)}" ${x.key === mState.myCatTrendKey ? "selected" : ""}>${esc(x.label)}</option>`).join("") + `</optgroup>`;
+
+  const item = all.find(x => x.key === mState.myCatTrendKey) || all[0];
+  const yrs = (DATA.years || []).slice().sort((a, b) => a - b);
+  const mpy = DATA.months_per_year || {};
+  const isAvg = mState.myCatTrendMode === "avg";
+
+  const rawVals = yrs.map(y => Number((item.r.by && item.r.by[String(y)]) || 0));
+  const isPureExp = rawVals.some(v => v < -0.01) && !rawVals.some(v => v > 0.01);
+  const vals = yrs.map((y, idx) => {
+    const mo = Math.max(1, Number(mpy[String(y)] || 12));
+    const v = isAvg ? (rawVals[idx] / mo) : rawVals[idx];
+    return isPureExp ? -v : v;
+  });
+
+  const nonZero = vals.filter((_, i) => Math.abs(rawVals[i]) > 0.005);
+  const avgRef = isAvg
+    ? (isPureExp ? -Number(item.r.avg || 0) : Number(item.r.avg || 0))
+    : (nonZero.length ? nonZero.reduce((a, b) => a + b, 0) / nonZero.length : 0);
+
+  if (metaEl) {
+    metaEl.innerHTML = `Gesamt: <strong class="${item.r.tot >= 0 ? "pos" : "neg"}">${fmtEur(item.r.tot)}</strong> &bull; All-Time Ø/Mon: <strong>${fmtEur(item.r.avg)}</strong>`;
+  }
+
+  const W = 520, H = 152, PL = 8, PR = 8, PT = 18, PB = 22;
+  const maxAbs = Math.max(1, ...vals.map(v => Math.abs(v)), Math.abs(avgRef));
+  const plotW = W - PL - PR;
+  const plotH = H - PT - PB;
+  const hasSignedNeg = vals.some(v => v < -0.01);
+  const zeroY = hasSignedNeg ? (PT + plotH * 0.55) : (PT + plotH);
+  const scalePos = hasSignedNeg ? (plotH * 0.50 / maxAbs) : (plotH / maxAbs);
+  const slotW = plotW / Math.max(1, yrs.length);
+  const barW = Math.max(10, Math.min(28, slotW * 0.62));
+
+  let bars = "";
+  for (let i = 0; i < yrs.length; i++) {
+    const v = vals[i];
+    const cx = PL + i * slotW + slotW / 2;
+    const x = cx - barW / 2;
+    const h = Math.abs(v) * scalePos;
+    const y = v >= 0 ? (zeroY - h) : zeroY;
+    const col = rawVals[i] > 0.01 ? "#16a34a" : (item.isG ? "#2563eb" : "#ef4444");
+    const encC = encodeURIComponent(item.name);
+    const clickAttr = (!item.isG && item.r.g !== "Depot") ? `style="cursor:pointer;" onclick="jumpHomeCatToTx(decodeURIComponent('${encC}'), '${yrs[i]}')"` : "";
+    bars += `<g ${clickAttr}>`;
+    if (h > 0.5) bars += `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="2" fill="${col}" />`;
+    const absV = Math.abs(v);
+    const lbl = absV >= 1000 ? `${(absV / 1000).toFixed(1)}k` : (absV >= 1 ? `${Math.round(absV)}` : "0");
+    if (absV > 0.5) {
+      const ly = v >= 0 ? Math.max(11, y - 3) : Math.min(H - PB - 2, y + h + 9);
+      bars += `<text x="${cx.toFixed(1)}" y="${ly.toFixed(1)}" text-anchor="middle" font-size="9" fill="#64748b">${v < 0 ? "-" : ""}${lbl}</text>`;
+    }
+    bars += `<text x="${cx.toFixed(1)}" y="${H - 5}" text-anchor="middle" font-size="10" fill="#64748b">${String(yrs[i]).slice(2)}</text>`;
+    bars += `</g>`;
+  }
+
+  const avgY = zeroY - avgRef * scalePos;
+  const avgLine = (avgY >= PT && avgY <= PT + plotH)
+    ? `<line x1="${PL}" y1="${avgY.toFixed(1)}" x2="${W - PR}" y2="${avgY.toFixed(1)}" stroke="#64748b" stroke-width="1.5" stroke-dasharray="5,4" />`
+    : "";
+
+  svgEl.innerHTML = `
+    <svg viewBox="0 0 ${W} ${H}" width="100%" height="155">
+      <line x1="${PL}" y1="${zeroY.toFixed(1)}" x2="${W - PR}" y2="${zeroY.toFixed(1)}" stroke="#cbd5e1" stroke-width="1" />
+      ${bars}
+      ${avgLine}
+    </svg>
+    <div class="my-legend">
+      <span><i class="my-dot" style="background:${item.isG ? "#2563eb" : "#ef4444"};"></i>${isAvg ? "Ø / Monat" : "Jahressumme"}</span>
+      <span>--- All-Time Ø: ${fmtEur(Math.abs(avgRef))}</span>
+    </div>`;
 }
 
 function matchesAmountQuery(amt, q) {
@@ -924,7 +1054,7 @@ window.resetMobileTxFilters = function() {
   document.getElementById("tx-q").value = "";
   document.getElementById("tx-yr").value = "";
   document.getElementById("tx-cat").value = "";
-  document.getElementById("tx-flag").checked = false;
+  document.getElementById("tx-flag").value = "";
   const sEl = document.getElementById("tx-sort");
   if (sEl) sEl.value = "date_desc";
   mState.txPage = 0;
@@ -935,7 +1065,7 @@ function renderTx() {
   const q = (document.getElementById("tx-q").value || "").trim().toLowerCase();
   const yr = document.getElementById("tx-yr").value;
   const cat = document.getElementById("tx-cat").value;
-  const onlyFlag = document.getElementById("tx-flag").checked;
+  const flagFilter = document.getElementById("tx-flag").value;
   const sortMode = document.getElementById("tx-sort")?.value || "date_desc";
   const amtTest = q ? matchesAmountQuery(0, q) !== null : false;
 
@@ -945,7 +1075,9 @@ function renderTx() {
     if (yr && !t[0].startsWith(yr)) continue;
     if (cat === "__EMPTY__" && t[3] !== "") continue;
     if (cat && cat !== "__EMPTY__" && t[3] !== cat) continue;
-    if (onlyFlag && !t[6]) continue;
+    if (flagFilter === "torgau" && t[6] !== 1) continue;
+    if (flagFilter === "merker" && t[6] !== 2) continue;
+    if (flagFilter === "any" && !t[6]) continue;
     if (q) {
       if (amtTest) {
         if (!matchesAmountQuery(t[5], q)) continue;
@@ -976,15 +1108,18 @@ function renderTx() {
   document.getElementById("tx-prev").disabled = mState.txPage <= 0;
   document.getElementById("tx-next").disabled = mState.txPage + 1 >= totalPages;
 
-  document.getElementById("tx-list").innerHTML = slice.map(t => `
-    <div class="tx-item ${t[6] ? "flagged" : ""}">
+  document.getElementById("tx-list").innerHTML = slice.map(t => {
+    const flCls = t[6] === 1 ? "flagged" : (t[6] === 2 ? "merker" : "");
+    const flBadge = t[6] === 1 ? ` <span class="pill pill-neg">🏠 Torgau</span>` : (t[6] === 2 ? ` <span class="pill pill-warn">🔖 Merker</span>` : "");
+    return `
+    <div class="tx-item ${flCls}">
       <div style="min-width:0;flex:1;">
-        <div class="tx-desc">${esc(t[2] || t[1])}</div>
+        <div class="tx-desc">${esc(t[2] || t[1])}${flBadge}</div>
         <div class="tx-meta">${fmtDe(t[0])} &bull; ${esc(t[3] || "offen")}${t[4] ? ` &bull; <strong>${esc(t[4])}</strong>` : ""} &bull; ${esc(t[1])}</div>
       </div>
       <div class="tx-amt ${t[5] >= 0 ? "pos" : "neg"}">${fmtEur(t[5])}</div>
-    </div>
-  `).join("") || `<div class="muted" style="text-align:center;padding:20px;">Keine Buchungen gefunden.</div>`;
+    </div>`;
+  }).join("") || `<div class="muted" style="text-align:center;padding:20px;">Keine Buchungen gefunden.</div>`;
 }
 
 window.setDepotMode = function(mode) {
@@ -1242,7 +1377,7 @@ window.jumpAusToTx = function(ev, tag) {
   document.getElementById("tx-q").value = tag || "";
   document.getElementById("tx-yr").value = "";
   document.getElementById("tx-cat").value = "Auslage";
-  document.getElementById("tx-flag").checked = false;
+  document.getElementById("tx-flag").value = "";
   mState.txPage = 0;
   renderTx();
   switchPane("tx");
@@ -1353,7 +1488,7 @@ window.jumpVacToTx = function(ev, tripName, yr) {
   document.getElementById("tx-q").value = (tripName === "(Ohne Kommentar)") ? "" : tripName;
   document.getElementById("tx-yr").value = yr || "";
   document.getElementById("tx-cat").value = "";
-  document.getElementById("tx-flag").checked = false;
+  document.getElementById("tx-flag").value = "";
   mState.txPage = 0;
   renderTx();
   switchPane("tx");
@@ -1715,6 +1850,7 @@ function bootAppWithData(dataObj) {
     };
     document.querySelectorAll(".bnav-btn").forEach(b => b.addEventListener("click", () => switchPane(b.dataset.pane)));
     hy.onchange = e => { mState.year = e.target.value; mState.openGroupBar = null; renderHome(); };
+    document.getElementById("my-cat-trend-sel").addEventListener("change", (e) => { mState.myCatTrendKey = e.target.value; renderMyCatTrend(); });
     let tmr;
     document.getElementById("tx-q").addEventListener("input", () => { clearTimeout(tmr); tmr = setTimeout(() => { mState.txPage = 0; renderTx(); }, 160); });
     ["tx-yr", "tx-cat", "tx-flag", "tx-sort"].forEach(id => document.getElementById(id).addEventListener("change", () => { mState.txPage = 0; renderTx(); }));
