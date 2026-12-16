@@ -362,8 +362,8 @@ tr.clickable-row:hover td { background: var(--bg); }
         <select id="tx-flag" class="sel" style="width:auto;flex:1;min-width:155px;padding:6px 8px;font-size:12.5px;">
           <option value="">Alle Markierungen</option>
           <option value="any">Alle Markierten</option>
-          <option value="merker">🔖 Nur Merker</option>
-          <option value="torgau">🏠 Nur Torgau</option>
+          <option value="torgau">🏠⚑ Nur Torgau-Merker</option>
+          <option value="merker">⚑ Nur Merker</option>
         </select>
         <span id="tx-stat" class="muted" style="font-size:12px;"></span>
       </div>
@@ -1110,7 +1110,7 @@ function renderTx() {
 
   document.getElementById("tx-list").innerHTML = slice.map(t => {
     const flCls = t[6] === 1 ? "flagged" : (t[6] === 2 ? "merker" : "");
-    const flBadge = t[6] === 1 ? ` <span class="pill pill-neg">🏠 Torgau</span>` : (t[6] === 2 ? ` <span class="pill pill-warn">🔖 Merker</span>` : "");
+    const flBadge = t[6] === 1 ? ` <span class="pill pill-neg">🏠⚑ Torgau</span>` : (t[6] === 2 ? ` <span class="pill pill-warn">⚑ Merker</span>` : "");
     return `
     <div class="tx-item ${flCls}">
       <div style="min-width:0;flex:1;">
