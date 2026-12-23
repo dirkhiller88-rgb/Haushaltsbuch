@@ -230,6 +230,11 @@ tr.clickable-row:hover td { background: var(--bg); }
   display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap;
   margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--border);
 }
+.live-bar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--card); border: 1px solid var(--border); border-left: 3px solid var(--green); border-radius: 10px; padding: 8px 11px; margin-bottom: 10px; font-size: 12px; }
+.live-bar.offline { border-left-color: var(--muted); color: var(--muted); }
+.chg-pill { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10.5px; font-weight: 700; margin-left: 4px; }
+.chg-pill.pos { background: rgba(22,163,74,0.14); color: var(--green); }
+.chg-pill.neg { background: rgba(220,38,38,0.13); color: var(--red); }
 </style>
 </head>
 <body>
@@ -379,6 +384,7 @@ tr.clickable-row:hover td { background: var(--bg); }
   </section>
 
   <section id="pane-depot" class="pane">
+    <div id="dep-live-bar"></div>
     <div class="kpi-grid" id="dep-kpis"></div>
 
     <div class="mode-tabs">
@@ -599,6 +605,285 @@ const IS_ENCRYPTED_PWA = (INLINE_DATA === null);
 let DATA = null;
 let ENC_BUNDLE = null;
 let UI_BOUND = false;
+let LIVE_PRICES = null;
+const FALLBACK_ISIN_TICKER = {
+  "IE00BL25JP72": "XDEM.DE",
+  "IE00BL25JL35": "XDEQ.DE",
+  "LU0533033667": "LYPG.DE",
+  "IE00BSPLC413": "ZPRV.DE",
+  "IE00BTJRMP35": "XMME.DE",
+  "IE00BJ0KDQ92": "XDWD.DE",
+  "BMWG_P": "BMW3.DE",
+  "BMWG": "BMW.DE"
+};
+
+function calcXirrJs(dateStrs, cfs) {
+  if (!dateStrs || dateStrs.length < 2 || dateStrs.length !== cfs.length) return null;
+  let hasPos = false, hasNeg = false;
+  for (const c of cfs) { if (c > 0) hasPos = true; if (c < 0) hasNeg = true; }
+  if (!hasPos || !hasNeg) return null;
+
+  const times = dateStrs.map(ds => {
+    const p = String(ds || "").slice(0, 10).split("-");
+    if (p.length !== 3) return NaN;
+    return Date.UTC(parseInt(p[0], 10), parseInt(p[1], 10) - 1, parseInt(p[2], 10)) / 86400000;
+  });
+  let d0 = Infinity;
+  for (const t of times) { if (Number.isFinite(t) && t < d0) d0 = t; }
+  if (!Number.isFinite(d0)) return null;
+  const years = times.map(t => (t - d0) / 365.25);
+  let maxY = 0;
+  for (const y of years) { if (y > maxY) maxY = y; }
+  if (maxY <= 0) return null;
+
+  const npv = (rate) => {
+    const base = 1.0 + rate;
+    if (base <= 0) return Infinity;
+    let total = 0.0;
+    for (let i = 0; i < cfs.length; i++) {
+      const denom = Math.pow(base, years[i]);
+      if (!Number.isFinite(denom) || denom === 0) return cfs[i] > 0 ? Infinity : -Infinity;
+      total += cfs[i] / denom;
+    }
+    return total;
+  };
+
+  const grid = [-0.9999, -0.99, -0.95, -0.9, -0.8, -0.6, -0.4, -0.2, -0.1, -0.05];
+  for (let i = 0; i <= 50; i++) grid.push(i * 0.02);
+  for (let i = 1; i <= 36; i++) grid.push(1.0 + i * 0.25);
+  grid.push(15.0, 25.0, 50.0, 100.0);
+
+  let lo = null, hi = null, prevR = grid[0], prevV = npv(prevR);
+  for (let i = 1; i < grid.length; i++) {
+    const r = grid[i], v = npv(r);
+    if (Math.abs(v) < 1e-9) return r;
+    if ((prevV > 0 && v < 0) || (prevV < 0 && v > 0)) { lo = prevR; hi = r; break; }
+    prevR = r; prevV = v;
+  }
+  if (lo === null) return null;
+
+  let fLo = npv(lo);
+  for (let iter = 0; iter < 100; iter++) {
+    const mid = (lo + hi) / 2.0;
+    const fMid = npv(mid);
+    if (Math.abs(fMid) < 1e-8 || (hi - lo) < 1e-9) return mid;
+    if ((fLo > 0 && fMid > 0) || (fLo < 0 && fMid < 0)) { lo = mid; fLo = fMid; }
+    else { hi = mid; }
+  }
+  return (lo + hi) / 2.0;
+}
+
+function captureBaseDepotSnapshot(dataObj) {
+  if (!dataObj || !dataObj.depot || dataObj._baseCaptured) return;
+  dataObj._baseCaptured = true;
+  dataObj._baseValuationDate = dataObj.depot.valuation_date;
+  dataObj._baseDepotTotalValue = Number(dataObj.depot.totals?.current_value || 0);
+  dataObj._baseDepotPnl = Number(dataObj.depot.totals?.pnl || 0);
+  dataObj._baseNetWorth = Object.assign({}, dataObj.net_worth || {});
+  dataObj._basePositions = (dataObj.depot.positions || []).map(p => Object.assign({}, p));
+}
+
+function applyLivePricesToData(pricesPayload) {
+  if (!DATA || !DATA.depot || !pricesPayload || !pricesPayload.prices) return false;
+  captureBaseDepotSnapshot(DATA);
+  const pMap = pricesPayload.prices || {};
+  const allTxs = DATA.depot.transactions || [];
+
+  const txByAsset = {};
+  let latestTxIso = "";
+  for (const tx of allTxs) {
+    const an = tx[1];
+    if (!txByAsset[an]) txByAsset[an] = [];
+    txByAsset[an].push(tx);
+    if (tx[0] && tx[0] > latestTxIso) latestTxIso = tx[0];
+  }
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  let valIso = pricesPayload.updated_iso || todayIso;
+  if (latestTxIso > valIso) valIso = latestTxIso;
+
+  let matchedCount = 0;
+  let totalValue = 0, totalPnl = 0, totalInflows = 0, totalOutflows = 0, totalFees = 0, totalExpenses = 0;
+  let totalDayChgEur = 0, totalPrevDayVal = 0;
+  const allDates = [], allCfs = [];
+  const priceByAssetName = {};
+
+  for (let i = 0; i < DATA.depot.positions.length; i++) {
+    const p = DATA.depot.positions[i];
+    const baseP = (DATA._basePositions && DATA._basePositions[i]) || p;
+    const tk = (p.ticker || FALLBACK_ISIN_TICKER[(p.isin || "").toUpperCase()] || "").trim();
+    const lp = tk ? pMap[tk] : null;
+    const hasLive = Boolean(lp && Number(lp.price) > 0);
+    const livePrice = hasLive ? Number(lp.price) : Number(baseP.price || 0);
+    if (hasLive) matchedCount++;
+
+    const shares = Number(baseP.shares || 0);
+    const curVal = Math.round(shares * livePrice * 100) / 100;
+    priceByAssetName[p.name] = livePrice;
+
+    const atxs = txByAsset[p.name] || [];
+    let pnl, retWithFees, xirr, inflows = 0, outflows = 0, fees = Number(baseP.fees || 0), expenses = 0;
+
+    if (atxs.length > 0) {
+      fees = 0;
+      const cfDates = [], cfs = [];
+      for (const t of atxs) {
+        const tv = Number(t[4] || 0);
+        const fe = Number(t[5] || 0);
+        const purp = String(t[6] || "").toLowerCase();
+        if (purp === "auszahlung") outflows += tv;
+        else inflows += tv;
+        fees += fe;
+        cfDates.push(t[0]);
+        cfs.push(-(tv + fe));
+        allDates.push(t[0]);
+        allCfs.push(-(tv + fe));
+      }
+      expenses = inflows + fees;
+      pnl = Math.round((curVal - expenses - outflows) * 100) / 100;
+      retWithFees = expenses > 0 ? ((curVal - outflows) / expenses - 1.0) : 0.0;
+      if (Math.abs(curVal) > 0.01) {
+        cfDates.push(valIso);
+        cfs.push(curVal);
+      }
+      xirr = calcXirrJs(cfDates, cfs);
+    } else {
+      const dVal = curVal - Number(baseP.value || 0);
+      pnl = Math.round((Number(baseP.pnl || 0) + dVal) * 100) / 100;
+      retWithFees = baseP.ret || 0;
+      xirr = baseP.xirr;
+    }
+
+    let dayChgEur = null, dayChgPct = null;
+    if (hasLive && lp.prev_close && Number(lp.prev_close) > 0 && shares > 0.0001) {
+      const prevC = Number(lp.prev_close);
+      dayChgEur = Math.round(shares * (livePrice - prevC) * 100) / 100;
+      dayChgPct = Math.round(((livePrice - prevC) / prevC) * 10000) / 100;
+      totalDayChgEur += dayChgEur;
+      totalPrevDayVal += shares * prevC;
+    }
+
+    p.price = Math.round(livePrice * 10000) / 10000;
+    p.value = curVal;
+    p.pnl = pnl;
+    p.ret = retWithFees;
+    if (xirr !== undefined) p.xirr = xirr;
+    p._is_live = hasLive;
+    p._day_chg_eur = dayChgEur;
+    p._day_chg_pct = dayChgPct;
+    p._market_time = hasLive ? (lp.market_time || pricesPayload.updated_at || "") : "";
+    p._delta_vs_pc = Math.round((curVal - Number(baseP.value || 0)) * 100) / 100;
+
+    totalValue += curVal;
+    totalPnl += pnl;
+    totalInflows += inflows;
+    totalOutflows += outflows;
+    totalFees += fees;
+    totalExpenses += expenses;
+  }
+
+  if (matchedCount === 0) return false;
+
+  totalValue = Math.round(totalValue * 100) / 100;
+  totalPnl = Math.round(totalPnl * 100) / 100;
+  totalDayChgEur = Math.round(totalDayChgEur * 100) / 100;
+  const totalDayChgPct = totalPrevDayVal > 0 ? Math.round((totalDayChgEur / totalPrevDayVal) * 10000) / 100 : null;
+  const deltaVsPc = Math.round((totalValue - DATA._baseDepotTotalValue) * 100) / 100;
+
+  if (allDates.length > 0 && Math.abs(totalValue) > 0.01) {
+    allDates.push(valIso);
+    allCfs.push(totalValue);
+  }
+  const totalXirr = allDates.length >= 2 ? calcXirrJs(allDates, allCfs) : DATA.depot.totals.xirr;
+  const totalRetWith = totalExpenses > 0 ? ((totalValue - totalOutflows) / totalExpenses - 1.0) : DATA.depot.totals.return_with_fees;
+
+  DATA.depot.valuation_date = valIso;
+  DATA.depot.live_updated_at = pricesPayload.updated_at || valIso;
+  DATA.depot.live_matched_count = matchedCount;
+  DATA.depot.totals.current_value = totalValue;
+  DATA.depot.totals.pnl = totalPnl;
+  DATA.depot.totals.return_with_fees = totalRetWith;
+  if (totalXirr != null) DATA.depot.totals.xirr = totalXirr;
+  DATA.depot.totals.day_chg_eur = totalDayChgEur;
+  DATA.depot.totals.day_chg_pct = totalDayChgPct;
+  DATA.depot.totals.delta_vs_pc = deltaVsPc;
+
+  if (allTxs.length > 0) {
+    const brokerShares = {};
+    for (const tx of allTxs) {
+      const acc = tx[7] || "Sonstige";
+      const an = tx[1];
+      if (!brokerShares[acc]) brokerShares[acc] = {};
+      brokerShares[acc][an] = (brokerShares[acc][an] || 0) + Number(tx[2] || 0);
+    }
+    const newBrokers = [];
+    for (const [acc, aMap] of Object.entries(brokerShares)) {
+      let bVal = 0;
+      for (const [an, sh] of Object.entries(aMap)) {
+        if (sh > 1e-6) bVal += Math.round(sh * (priceByAssetName[an] || 0) * 100) / 100;
+      }
+      if (bVal > 0.01) {
+        newBrokers.push({
+          broker: acc,
+          total_value: Math.round(bVal * 100) / 100,
+          weight: totalValue > 0 ? (bVal / totalValue) : 0,
+        });
+      }
+    }
+    newBrokers.sort((a, b) => b.total_value - a.total_value);
+    if (newBrokers.length > 0) DATA.depot.by_broker = newBrokers;
+  }
+
+  const hist = DATA.depot.history || [];
+  if (hist.length > 0 && hist[hist.length - 1].d === "Aktuell") {
+    hist[hist.length - 1].v = totalValue;
+    hist[hist.length - 1].p = totalPnl;
+  }
+
+  if (DATA.net_worth && DATA._baseNetWorth) {
+    const bnw = DATA._baseNetWorth;
+    const liq = Number(bnw.liquid_total || 0);
+    const reVal = Number(bnw.real_estate || 0);
+    const liab = Number(bnw.liabilities || 0);
+    const finAssets = Math.round((totalValue + liq) * 100) / 100;
+    const nwTot = Math.round((finAssets + reVal - liab) * 100) / 100;
+    DATA.net_worth.depot_value = totalValue;
+    DATA.net_worth.financial_assets = finAssets;
+    DATA.net_worth.net_worth_total = nwTot;
+    DATA.net_worth.risk_ratio_pct = finAssets > 0 ? Math.round((totalValue / finAssets) * 1000) / 10 : 0;
+    DATA.net_worth.safe_ratio_pct = finAssets > 0 ? Math.round((liq / finAssets) * 1000) / 10 : 0;
+  }
+  return true;
+}
+
+async function fetchAndApplyLivePrices(silent = true) {
+  if (!IS_ENCRYPTED_PWA || !DATA) return false;
+  try {
+    const resp = await fetch("./prices.json?t=" + Date.now(), { cache: "no-store" });
+    if (!resp.ok) return false;
+    const pj = await resp.json();
+    LIVE_PRICES = pj;
+    const applied = applyLivePricesToData(pj);
+    if (applied) {
+      updateHeaderMeta();
+      renderHome();
+      renderDepot();
+    }
+    return applied;
+  } catch (e) {
+    return false;
+  }
+}
+
+function updateHeaderMeta() {
+  if (!DATA) return;
+  const el = document.getElementById("hdr-meta");
+  if (!el) return;
+  const liveTxt = DATA.depot && DATA.depot.live_updated_at
+    ? ` • Live-Kurse: ${DATA.depot.live_updated_at}`
+    : ` • Nur Lesen (${DATA.transactions.length.toLocaleString("de-DE")} Buch.)`;
+  el.textContent = `Stand: ${DATA.generated_at}${liveTxt}`;
+}
 
 const EUR = new Intl.NumberFormat("de-DE", { style: "currency", currency: "EUR" });
 const NUM = new Intl.NumberFormat("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -690,9 +975,17 @@ function switchPane(name) {
 
 function renderHome() {
   const nw = DATA.net_worth;
+  const dt = DATA.depot.totals || {};
+  const hasLiveDay = dt.day_chg_eur != null && DATA.depot.live_updated_at;
+  const dayPill = hasLiveDay
+    ? `<span class="chg-pill ${dt.day_chg_eur >= 0 ? "pos" : "neg"}">${dt.day_chg_eur >= 0 ? "+" : ""}${fmtEur(dt.day_chg_eur)}${dt.day_chg_pct != null ? ` (${dt.day_chg_pct >= 0 ? "+" : ""}${dt.day_chg_pct.toFixed(2)} %)` : ""}</span>`
+    : "";
+  const depSub = DATA.depot.live_updated_at
+    ? `GuV: <span class="${dt.pnl >= 0 ? "pos" : "neg"}">${fmtEur(dt.pnl)}</span> &bull; Xetra ${esc(DATA.depot.live_updated_at.slice(0, 16))}`
+    : `GuV: <span class="${dt.pnl >= 0 ? "pos" : "neg"}">${fmtEur(dt.pnl)}</span>`;
   document.getElementById("nw-kpis").innerHTML = `
-    <div class="kpi"><div class="kpi-lbl">Gesamtvermögen</div><div class="kpi-val pos">${fmtEur(nw.net_worth_total)}</div><div class="kpi-sub">Risiko-Quote: ${nw.risk_ratio_pct} %</div></div>
-    <div class="kpi"><div class="kpi-lbl">Wertpapier-Depot</div><div class="kpi-val">${fmtEur(nw.depot_value)}</div><div class="kpi-sub">GuV: <span class="pos">${fmtEur(DATA.depot.totals.pnl)}</span></div></div>
+    <div class="kpi"><div class="kpi-lbl">Gesamtvermögen</div><div class="kpi-val pos">${fmtEur(nw.net_worth_total)}</div><div class="kpi-sub">Risiko: ${nw.risk_ratio_pct} % ${dayPill}</div></div>
+    <div class="kpi"><div class="kpi-lbl">Wertpapier-Depot</div><div class="kpi-val">${fmtEur(nw.depot_value)}</div><div class="kpi-sub">${depSub}</div></div>
     <div class="kpi"><div class="kpi-lbl">Girokonten-Saldo</div><div class="kpi-val">${fmtEur(nw.giro_balance)}</div><div class="kpi-sub">Liquidität ges.: ${fmtEur(nw.liquid_total)}</div></div>
     <div class="kpi"><div class="kpi-lbl">Offene Auslagen</div><div class="kpi-val ${DATA.auslagen.summary.open_receivables > 0 ? "neg" : "pos"}">${fmtEur(DATA.auslagen.summary.open_receivables)}</div><div class="kpi-sub">${DATA.auslagen.summary.active_accounts} aktive Konten</div></div>
   `;
@@ -1182,6 +1475,22 @@ window.resetMobileDepotTxFilters = function() {
 function renderDepot() {
   const dep = DATA.depot;
   const t = dep.totals;
+  const liveBar = document.getElementById("dep-live-bar");
+  if (liveBar) {
+    if (dep.live_updated_at) {
+      const dEur = t.day_chg_eur != null ? `${t.day_chg_eur >= 0 ? "+" : ""}${fmtEur(t.day_chg_eur)}` : "";
+      const dPct = t.day_chg_pct != null ? ` (${t.day_chg_pct >= 0 ? "+" : ""}${t.day_chg_pct.toFixed(2)} %)` : "";
+      const vsPc = (t.delta_vs_pc != null && Math.abs(t.delta_vs_pc) >= 0.01)
+        ? ` &bull; Seit PC-Sync: <strong class="${t.delta_vs_pc >= 0 ? "pos" : "neg"}">${t.delta_vs_pc >= 0 ? "+" : ""}${fmtEur(t.delta_vs_pc)}</strong>`
+        : "";
+      liveBar.innerHTML = `<div class="live-bar">
+        <div><strong>🟢 Xetra Live-Kurse:</strong> ${esc(dep.live_updated_at)}${vsPc}</div>
+        ${dEur ? `<span class="chg-pill ${t.day_chg_eur >= 0 ? "pos" : "neg"}">Heute: ${dEur}${dPct}</span>` : ""}
+      </div>`;
+    } else {
+      liveBar.innerHTML = `<div class="live-bar offline"><span>Kursstand vom letzten PC-Sync (${fmtDe(dep.valuation_date)})</span></div>`;
+    }
+  }
   document.getElementById("dep-kpis").innerHTML = `
     <div class="kpi"><div class="kpi-lbl">Depotwert</div><div class="kpi-val">${fmtEur(t.current_value)}</div><div class="kpi-sub">Stand: ${fmtDe(dep.valuation_date)}</div></div>
     <div class="kpi"><div class="kpi-lbl">Gewinn / Verlust</div><div class="kpi-val ${t.pnl >= 0 ? "pos" : "neg"}">${fmtEur(t.pnl)}</div><div class="kpi-sub">Rendite: ${((t.return_with_fees || 0) * 100).toFixed(1)} %</div></div>
@@ -1296,7 +1605,7 @@ function renderDepotPositionsMobile() {
       <div class="acc-head">
         <div style="min-width:0;flex:1;">
           <strong>${esc(shortName)}</strong>
-          <div class="muted" style="font-size:11.5px;">${NUM.format(p.shares)} Stk &bull; ${fmtEur(p.price)}${p.broker ? ` &bull; ${esc(p.broker)}` : ""}${p.xirr != null ? ` &bull; XIRR ${(p.xirr * 100).toFixed(1)} %` : ""}</div>
+          <div class="muted" style="font-size:11.5px;">${NUM.format(p.shares)} Stk &bull; ${fmtEur(p.price)}${p._day_chg_pct != null ? `<span class="chg-pill ${p._day_chg_pct >= 0 ? "pos" : "neg"}">${p._day_chg_pct >= 0 ? "+" : ""}${p._day_chg_pct.toFixed(2)} %</span>` : ""}${p.broker ? ` &bull; ${esc(p.broker)}` : ""}${p.xirr != null ? ` &bull; XIRR ${(p.xirr * 100).toFixed(1)} %` : ""}</div>
         </div>
         <div class="num">
           <div class="tx-amt">${fmtEur(p.value)}</div>
@@ -1783,10 +2092,12 @@ function renderTorgau() {
 
 function bootAppWithData(dataObj) {
   DATA = dataObj;
+  captureBaseDepotSnapshot(DATA);
+  if (LIVE_PRICES) applyLivePricesToData(LIVE_PRICES);
   mState.year = String(DATA.default_year);
   document.getElementById("lock-screen").style.display = "none";
   document.getElementById("app-root").style.display = "block";
-  document.getElementById("hdr-meta").textContent = `Stand: ${DATA.generated_at} • Nur Lesen (${DATA.transactions.length.toLocaleString("de-DE")} Buch.)`;
+  updateHeaderMeta();
 
   if (IS_ENCRYPTED_PWA) {
     document.getElementById("btn-refresh-data").style.display = "inline-block";
@@ -1832,15 +2143,35 @@ function bootAppWithData(dataObj) {
       const btn = document.getElementById("btn-refresh-data");
       btn.textContent = "⏳";
       try {
-        const resp = await fetch("./data.enc.json?t=" + Date.now(), { cache: "no-store" });
-        if (!resp.ok) throw new Error("Netzwerkfehler");
-        ENC_BUNDLE = await resp.json();
-        const pwd = sessionStorage.getItem("hb_pwa_pwd");
-        if (pwd) {
-          const fresh = await decryptBundle(ENC_BUNDLE, pwd);
-          bootAppWithData(fresh);
+        const ts = Date.now();
+        const [dataResp, priceResp] = await Promise.all([
+          fetch("./data.enc.json?t=" + ts, { cache: "no-store" }),
+          fetch("./prices.json?t=" + ts, { cache: "no-store" }).catch(() => null),
+        ]);
+        if (priceResp && priceResp.ok) {
+          LIVE_PRICES = await priceResp.json().catch(() => LIVE_PRICES);
+        }
+        if (dataResp && dataResp.ok) {
+          ENC_BUNDLE = await dataResp.json();
+          const pwd = sessionStorage.getItem("hb_pwa_pwd");
+          if (pwd) {
+            const fresh = await decryptBundle(ENC_BUNDLE, pwd);
+            bootAppWithData(fresh);
+          } else if (LIVE_PRICES) {
+            applyLivePricesToData(LIVE_PRICES);
+            updateHeaderMeta();
+            renderHome();
+            renderDepot();
+          } else {
+            window.location.reload();
+          }
+        } else if (LIVE_PRICES) {
+          applyLivePricesToData(LIVE_PRICES);
+          updateHeaderMeta();
+          renderHome();
+          renderDepot();
         } else {
-          window.location.reload();
+          throw new Error("Netzwerkfehler");
         }
       } catch (e) {
         alert("Offline oder noch nicht aktualisiert – lokaler Stand bleibt aktiv.");
@@ -1902,6 +2233,9 @@ function bootAppWithData(dataObj) {
   renderAuslagen();
   renderVacations();
   renderTorgau();
+  if (IS_ENCRYPTED_PWA && !LIVE_PRICES) {
+    fetchAndApplyLivePrices(true);
+  }
 }
 
 document.addEventListener("DOMContentLoaded", async () => {

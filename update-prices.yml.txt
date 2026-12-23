@@ -1,0 +1,143 @@
+name: Update Xetra Prices
+
+on:
+  workflow_dispatch:
+  schedule:
+    # Mo-Fr: 09:30, 14:00, 17:45, 21:00 Uhr (MEZ / +1h MESZ)
+    - cron: '30 8 * * 1-5'
+    - cron: '0 13 * * 1-5'
+    - cron: '45 16 * * 1-5'
+    - cron: '0 20 * * 1-5'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  fetch-xetra-prices:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch live Xetra prices from Yahoo Finance
+        run: |
+          python3 - <<'PYEOF'
+          import json, os, urllib.request
+          from datetime import datetime, timezone
+          from zoneinfo import ZoneInfo
+
+          TICKERS = [
+              "XDEM.DE",
+              "XDEQ.DE",
+              "LYPG.DE",
+              "ZPRV.DE",
+              "XMME.DE",
+              "XDWD.DE",
+              "BMW3.DE",
+              "BMW.DE",
+          ]
+
+          tz_de = ZoneInfo("Europe/Berlin")
+          now_de = datetime.now(tz_de)
+
+          prev_prices = {}
+          if os.path.exists("prices.json"):
+              try:
+                  with open("prices.json", "r", encoding="utf-8") as f:
+                      prev_prices = json.load(f).get("prices", {})
+              except Exception:
+                  prev_prices = {}
+
+          headers = {
+              "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              "Accept": "application/json,text/plain,*/*",
+          }
+
+          def fetch_ticker(ticker: str):
+              last_err = None
+              for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
+                  url = f"https://{host}/v8/finance/chart/{ticker}?range=5d&interval=1d"
+                  req = urllib.request.Request(url, headers=headers)
+                  try:
+                      with urllib.request.urlopen(req, timeout=15) as resp:
+                          data = json.loads(resp.read().decode("utf-8"))
+                      result = (data.get("chart") or {}).get("result") or []
+                      if not result:
+                          continue
+                      meta = result[0].get("meta") or {}
+                      closes = [
+                          float(c)
+                          for c in (((result[0].get("indicators") or {}).get("quote") or [{}])[0].get("close") or [])
+                          if c is not None and float(c) > 0
+                      ]
+                      price = meta.get("regularMarketPrice")
+                      if price is None or float(price) <= 0:
+                          price = closes[-1] if closes else None
+                      if price is None or float(price) <= 0:
+                          continue
+                      price = round(float(price), 4)
+
+                      prev_close = meta.get("chartPreviousClose") or meta.get("previousClose")
+                      if (prev_close is None or float(prev_close) <= 0) and len(closes) >= 2:
+                          prev_close = closes[-2]
+                      prev_close = round(float(prev_close), 4) if prev_close and float(prev_close) > 0 else None
+
+                      chg_pct = round(((price - prev_close) / prev_close) * 100.0, 2) if prev_close else None
+
+                      mkt_ts = meta.get("regularMarketTime")
+                      if mkt_ts:
+                          mkt_str = datetime.fromtimestamp(int(mkt_ts), tz=timezone.utc).astimezone(tz_de).strftime("%d.%m.%Y %H:%M")
+                      else:
+                          mkt_str = now_de.strftime("%d.%m.%Y %H:%M")
+
+                      return {
+                          "price": price,
+                          "prev_close": prev_close,
+                          "chg_pct": chg_pct,
+                          "market_time": mkt_str,
+                          "currency": meta.get("currency") or "EUR",
+                      }
+                  except Exception as exc:
+                      last_err = exc
+              print(f"[WARN] {ticker} failed: {last_err}")
+              return None
+
+          out_prices = dict(prev_prices)
+          ok_count = 0
+          for tk in TICKERS:
+              res = fetch_ticker(tk)
+              if res:
+                  out_prices[tk] = res
+                  ok_count += 1
+                  print(f"[OK] {tk}: {res['price']} EUR (prev: {res['prev_close']}, chg: {res['chg_pct']}%)")
+
+          if ok_count == 0:
+              raise SystemExit("Kein einziger Kurs konnte abgerufen werden.")
+
+          payload = {
+              "updated_at": now_de.strftime("%d.%m.%Y %H:%M"),
+              "updated_iso": now_de.strftime("%Y-%m-%d"),
+              "source": "Yahoo Finance (Xetra)",
+              "prices": out_prices,
+          }
+          with open("prices.json", "w", encoding="utf-8") as f:
+              json.dump(payload, f, ensure_ascii=False, indent=2)
+          print(f"Wrote prices.json ({ok_count}/{len(TICKERS)} tickers updated).")
+          PYEOF
+
+      - name: Commit and push prices.json
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add prices.json
+          if git diff --cached --quiet; then
+            echo "Keine Kursänderung – kein Commit nötig."
+            exit 0
+          fi
+          git commit -m "Update Xetra live prices"
+          git pull --rebase origin "${GITHUB_REF_NAME:-main}"
+          git push origin "HEAD:${GITHUB_REF_NAME:-main}"
