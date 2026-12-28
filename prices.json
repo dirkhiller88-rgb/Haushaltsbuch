@@ -1,55 +1,55 @@
 {
-  "updated_at": "28.12.2026 10:34",
+  "updated_at": "28.12.2026 14:58",
   "updated_iso": "2026-12-28",
   "source": "Yahoo Finance (Xetra)",
   "prices": {
     "XDEM.DE": {
-      "price": 79.6,
+      "price": 79.56,
       "prev_close": 78.27,
-      "chg_pct": 1.7,
-      "market_time": "28.12.2026 10:12",
+      "chg_pct": 1.65,
+      "market_time": "28.12.2026 14:33",
       "currency": "EUR"
     },
     "XDEQ.DE": {
-      "price": 83.0,
+      "price": 83.05,
       "prev_close": 80.34,
-      "chg_pct": 3.31,
-      "market_time": "28.12.2026 10:17",
+      "chg_pct": 3.37,
+      "market_time": "28.12.2026 14:27",
       "currency": "EUR"
     },
     "LYPG.DE": {
-      "price": 1146.2,
+      "price": 1146.0,
       "prev_close": 1124.8,
-      "chg_pct": 1.9,
-      "market_time": "28.12.2026 09:52",
+      "chg_pct": 1.88,
+      "market_time": "28.12.2026 14:10",
       "currency": "EUR"
     },
     "ZPRV.DE": {
-      "price": 83.81,
+      "price": 83.72,
       "prev_close": 81.38,
-      "chg_pct": 2.99,
-      "market_time": "28.12.2026 10:18",
+      "chg_pct": 2.88,
+      "market_time": "28.12.2026 14:42",
       "currency": "EUR"
     },
     "XMME.DE": {
-      "price": 74.312,
+      "price": 74.582,
       "prev_close": 75.65,
-      "chg_pct": -1.77,
-      "market_time": "28.12.2026 10:15",
+      "chg_pct": -1.41,
+      "market_time": "28.12.2026 14:42",
       "currency": "EUR"
     },
     "XDWD.DE": {
-      "price": 144.42,
+      "price": 144.535,
       "prev_close": 139.75,
-      "chg_pct": 3.34,
-      "market_time": "28.12.2026 10:19",
+      "chg_pct": 3.42,
+      "market_time": "28.12.2026 14:41",
       "currency": "EUR"
     },
     "BMW.DE": {
-      "price": 62.1,
+      "price": 62.04,
       "prev_close": 58.26,
-      "chg_pct": 6.59,
-      "market_time": "28.12.2026 10:18",
+      "chg_pct": 6.49,
+      "market_time": "28.12.2026 14:40",
       "currency": "EUR"
     }
   }
