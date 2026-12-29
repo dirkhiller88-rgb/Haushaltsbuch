@@ -1,55 +1,55 @@
 {
-  "updated_at": "28.12.2026 21:26",
-  "updated_iso": "2026-12-28",
+  "updated_at": "29.12.2026 10:22",
+  "updated_iso": "2026-12-29",
   "source": "Yahoo Finance (Xetra)",
   "prices": {
     "XDEM.DE": {
-      "price": 79.7,
-      "prev_close": 78.27,
-      "chg_pct": 1.83,
-      "market_time": "28.12.2026 17:35",
+      "price": 80.15,
+      "prev_close": 79.1,
+      "chg_pct": 1.33,
+      "market_time": "29.12.2026 09:51",
       "currency": "EUR"
     },
     "XDEQ.DE": {
-      "price": 83.3,
-      "prev_close": 80.34,
-      "chg_pct": 3.68,
-      "market_time": "28.12.2026 17:36",
+      "price": 83.4,
+      "prev_close": 81.99,
+      "chg_pct": 1.72,
+      "market_time": "29.12.2026 10:05",
       "currency": "EUR"
     },
     "LYPG.DE": {
-      "price": 1150.6,
-      "prev_close": 1124.8,
-      "chg_pct": 2.29,
-      "market_time": "28.12.2026 17:35",
+      "price": 1162.0,
+      "prev_close": 1154.4,
+      "chg_pct": 0.66,
+      "market_time": "29.12.2026 09:05",
       "currency": "EUR"
     },
     "ZPRV.DE": {
-      "price": 83.9,
-      "prev_close": 81.38,
-      "chg_pct": 3.1,
-      "market_time": "28.12.2026 17:36",
+      "price": 83.83,
+      "prev_close": 82.65,
+      "chg_pct": 1.43,
+      "market_time": "29.12.2026 10:04",
       "currency": "EUR"
     },
     "XMME.DE": {
-      "price": 74.908,
-      "prev_close": 75.65,
-      "chg_pct": -0.98,
-      "market_time": "28.12.2026 17:35",
+      "price": 75.612,
+      "prev_close": 75.746,
+      "chg_pct": -0.18,
+      "market_time": "29.12.2026 09:56",
       "currency": "EUR"
     },
     "XDWD.DE": {
-      "price": 144.805,
-      "prev_close": 139.75,
-      "chg_pct": 3.62,
-      "market_time": "28.12.2026 17:36",
+      "price": 145.05,
+      "prev_close": 142.89,
+      "chg_pct": 1.51,
+      "market_time": "29.12.2026 10:07",
       "currency": "EUR"
     },
     "BMW.DE": {
-      "price": 61.94,
-      "prev_close": 58.26,
-      "chg_pct": 6.32,
-      "market_time": "28.12.2026 17:35",
+      "price": 62.12,
+      "prev_close": 58.54,
+      "chg_pct": 6.12,
+      "market_time": "29.12.2026 10:03",
       "currency": "EUR"
     }
   }
